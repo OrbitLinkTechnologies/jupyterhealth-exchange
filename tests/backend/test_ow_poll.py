@@ -1205,3 +1205,33 @@ def test_polls_only_the_oldest_ow_link(db, ow_user, patient_with_consent, hr_con
     requested_urls = [call.args[0] for call in mock_get.call_args_list]
     assert requested_urls
     assert all("/api/v1/users/user-123/" in url for url in requested_urls)
+
+
+def _poll_one_sample(ow_user, patient_with_consent, provider):
+    _set_jhe_setting("module.ow", True)
+    _clear_sync_lock()
+    sample = {"timestamp": "2026-09-20T10:00:00+00:00", "type": "heart_rate", "value": 61,
+              "source": {"provider": provider, "device": "SM-R390"}}
+    with (
+        patch("core.management.commands.ow_poll.requests.get") as mock_get,
+        patch("core.management.commands.ow_poll.convert") as mock_convert,
+    ):
+        mock_get.return_value.status_code = 200
+        _serve_heart_rate_only(mock_get)
+        mock_get.return_value.json.return_value = {"data": [sample]}
+        mock_convert.return_value = _fake_omh_record()
+        call_command("ow_poll", stdout=StringIO())
+    return Observation.objects.get(subject_patient=patient_with_consent)
+
+
+def test_observation_is_filed_under_the_data_source_for_its_provider(db, ow_user, patient_with_consent, hr_concept):
+    from core.models import DataSource
+
+    samsung = DataSource.objects.create(name="Samsung Health", type="personal_device", ow_provider="samsung")
+    assert _poll_one_sample(ow_user, patient_with_consent, "samsung").data_source == samsung
+
+
+def test_unseen_provider_gets_its_own_data_source(db, ow_user, patient_with_consent, hr_concept):
+    obs = _poll_one_sample(ow_user, patient_with_consent, "garmin")
+    assert obs.data_source.ow_provider == "garmin"
+    assert obs.data_source.name == "Garmin"

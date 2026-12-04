@@ -183,6 +183,27 @@ def _write_sync_lock(value: str) -> None:
     cache.delete(f"jhe_setting:{_SYNC_LOCK_KEY}")
 
 
+def _data_source_for(record, default, cache):
+    """The DataSource whose ow_provider matches the sample's own provider.
+
+    Matching is on a stable key, not the name, so a data source can be renamed in
+    admin without breaking its link. A provider seen for the first time gets a
+    DataSource of its own (no scopes yet) instead of being mislabelled. A sample
+    with no provider falls back to the default.
+    """
+    source = record.get("source")
+    provider = (source.get("provider") if isinstance(source, dict) else None) or ""
+    provider = provider.strip().lower()
+    if not provider:
+        return default
+    if provider not in cache:
+        cache[provider], _ = DataSource.objects.get_or_create(
+            ow_provider=provider,
+            defaults={"name": provider.replace("_", " ").title(), "type": "personal_device"},
+        )
+    return cache[provider]
+
+
 class Command(BaseCommand):
     help = "Poll Open Wearables for new observations."
 
@@ -501,6 +522,7 @@ class Command(BaseCommand):
             start_time = end_time - max(fetcher.lookback, poll_window)
 
         created = 0
+        data_source_cache = {}
         for record in fetcher.records(start_time, end_time):
             try:
                 shim_type = OW_TYPE_TO_SHIM_TYPE.get(ow_type, ow_type)
@@ -513,7 +535,14 @@ class Command(BaseCommand):
             if not identifier:
                 continue
 
-            if self._save_observation(patient, code, data_source, omh_record, fetcher.system, identifier):
+            if self._save_observation(
+                patient,
+                code,
+                _data_source_for(record, data_source, data_source_cache),
+                omh_record,
+                fetcher.system,
+                identifier,
+            ):
                 created += 1
 
         logger.info("Poll completed for jhe_user=%s patient=%s created=%d", user.id, patient.id, created)

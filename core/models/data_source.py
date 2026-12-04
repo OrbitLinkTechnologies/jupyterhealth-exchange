@@ -24,6 +24,10 @@ class DataSource(models.Model):
         default="personal_device",
     )
     last_updated = models.DateTimeField(auto_now=True)
+    # Open Wearables provider key: the `source.provider` on an OW sample, for example
+    # "health_connect" or "garmin". The poller files a sample under the DataSource that
+    # carries its provider key, so a new wearable is a new row, not a code change.
+    ow_provider = models.CharField(max_length=64, null=True, blank=True, unique=True)
 
     def __str__(self):
         return self.name or f"DataSource {self.pk}"

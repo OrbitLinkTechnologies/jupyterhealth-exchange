@@ -370,6 +370,7 @@ class Command(BaseCommand):
             for coding_code in scope_codes:
                 scope = CodeableConcept.objects.get(coding_code=coding_code)
                 DataSourceSupportedScope.objects.get_or_create(data_source=ds, scope_code=scope)
+        DataSource.objects.filter(name="Oura").update(ow_provider="oura")
 
     def seed_clients(self):
         _alphabet = string.ascii_letters + string.digits
